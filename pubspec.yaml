@@ -1,5 +1,5 @@
 name: flutter_amap_map
-description: Native AMap (Gaode) maps for Flutter on Android, iOS and HarmonyOS NEXT, with camera controls, overlays, POI search and GCJ-02 geocoding.
+description: Flutter 高德地图（AMap）插件，支持 Android、iOS 和 HarmonyOS NEXT，提供原生地图、轨迹围栏、地点搜索、地址查询和 GCJ-02 坐标转换。
 version: 0.0.1
 repository: https://github.com/lianshuoshuo/flutter_amap_map
 publish_to: none

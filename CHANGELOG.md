@@ -1,7 +1,7 @@
 ## 0.0.1
 
-- Added native AMap views for Android, iOS and HarmonyOS NEXT with privacy-aware initialization, independent map controllers and lifecycle events.
-- Added camera movement, padded bounds fitting, gesture attribution, standard and satellite maps, gesture and control options, zoom limits and map approval numbers.
-- Added PNG markers, polylines, meter-based circles and polygons with per-map ID updates and removal. Projection works in both directions between GCJ-02 coordinates and map-local Flutter logical pixels.
-- Added place suggestions, keyword and nearby search with pagination, place details, forward geocoding and structured reverse geocoding.
-- Included a self-contained interactive example and documented platform setup. The plugin's own code and original marker artwork use the MIT license. [Example](example/README.md) · [Platform setup](doc/platforms.md)
+- 支持 Android、iOS 和 HarmonyOS NEXT 原生高德地图。宿主取得隐私同意后初始化，各地图实例使用独立控制器。
+- 支持相机移动、带留白的范围适配、手势来源识别、标准和卫星底图、缩放范围及审图号查询。
+- 支持 PNG 标记、折线、米制圆形和多边形，可按 ID 更新或移除。支持 GCJ-02 坐标和地图内逻辑像素的双向转换。
+- 支持输入提示、关键词和周边分页搜索、地点详情、地址查坐标及坐标查地址。
+- 提供交互示例和三端配置说明。插件自有代码和原创示例图标采用 MIT 许可证。[运行示例](example/README.md) · [平台接入](doc/platforms.md)
