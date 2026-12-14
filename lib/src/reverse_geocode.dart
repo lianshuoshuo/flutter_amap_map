@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'amap.dart';
+import 'sdk.dart';
 
 /// Address lookup through the platform's native AMap Search SDK.
 abstract final class AMapGeocoder {
@@ -22,12 +23,10 @@ abstract final class AMapGeocoder {
     }
     final Object? data;
     try {
-      data = await amapSdkChannel
-          .invokeMethod<Object?>('forwardGeocode', {
-            'address': query,
-            'city': ?_text(city),
-          })
-          .timeout(const Duration(seconds: 16));
+      data = await invokeMapService('forwardGeocode', {
+        'address': query,
+        'city': ?_text(city),
+      });
     } on TimeoutException {
       throw PlatformException(code: 'geocode_timeout');
     } on MissingPluginException {
@@ -65,13 +64,11 @@ abstract final class AMapGeocoder {
     }
     final Map<Object?, Object?>? data;
     try {
-      data = await amapSdkChannel
-          .invokeMapMethod<Object?, Object?>('reverseGeocode', {
-            'latitude': coordinate.latitude,
-            'longitude': coordinate.longitude,
-            'radiusMeters': radiusMeters,
-          })
-          .timeout(const Duration(seconds: 16));
+      data = await invokeMapService<Map<Object?, Object?>>('reverseGeocode', {
+        'latitude': coordinate.latitude,
+        'longitude': coordinate.longitude,
+        'radiusMeters': radiusMeters,
+      });
     } on TimeoutException {
       throw PlatformException(code: 'geocode_timeout');
     } on MissingPluginException {

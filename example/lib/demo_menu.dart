@@ -29,6 +29,7 @@ class _DemoMenuState extends State<DemoMenu> {
   Future<void> _initialize() async {
     setState(() {
       _busy = true;
+      _initialized = false;
       _error = null;
     });
     try {
@@ -36,6 +37,11 @@ class _DemoMenuState extends State<DemoMenu> {
       if (mounted) setState(() => _initialized = true);
     } catch (error) {
       if (!mounted) return;
+      if (!_consent &&
+          error is PlatformException &&
+          error.code == 'privacy_not_agreed') {
+        return;
+      }
       setState(
         () =>
             _error = error is PlatformException ? error.code : '缺少 Key 或初始化失败',
@@ -96,6 +102,13 @@ class _DemoMenuState extends State<DemoMenu> {
                   (_) => const MapSettingsDemo(),
                 ),
                 _entry('地图调试', Icons.tune, (_) => const MapValidationPage()),
+                TextButton(
+                  onPressed: () {
+                    _consent = false;
+                    _initialize();
+                  },
+                  child: const Text('撤回隐私同意'),
+                ),
               ]
             : [
                 const Padding(

@@ -34,7 +34,7 @@ SPEC CHECKSUMS:
   AMapFoundation: 8c511ce0584873bc6febb071365b2bfd62ce4a11
   AMapSearch: bbbaa101ed94f3b51ab3a867d030a5336555138e
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
-  flutter_amap_map: 1c8a69a8086c9c2b7fe8523925f7c3d4a9ae99e3
+  flutter_amap_map: 80c4875fcb3a0ba65948c33d47ffbd18aee07f03
 
 PODFILE CHECKSUM: f903050fa61288cd9d4563fa514e3bcace0a18fb
 

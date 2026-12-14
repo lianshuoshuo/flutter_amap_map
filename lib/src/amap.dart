@@ -6,38 +6,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'sdk.dart';
+
+export 'sdk.dart' show AMapSdk, amapSdkChannel;
+
 /// Platform-view registration identifier used by platform implementations and tests.
 const amapViewType = 'dev.hscw.amap_flutter_bridge/map';
-
-/// Shared method channel used by platform implementations and tests.
-const amapSdkChannel = MethodChannel('dev.hscw.amap_flutter_bridge/sdk');
-
-/// Initializes the native AMap SDK using the host application's key and consent.
-class AMapSdk {
-  /// Returns the platform SDK version after configuration. Map rendering and
-  /// search responses are reported separately by the corresponding APIs.
-  static Future<String> initialize({
-    required String apiKey,
-    required bool privacyAgreed,
-  }) async {
-    if (!privacyAgreed) {
-      throw PlatformException(code: 'privacy_not_agreed');
-    }
-    if (apiKey.trim().isEmpty) {
-      throw ArgumentError.value(
-        'empty',
-        'apiKey',
-        'A platform Key is required',
-      );
-    }
-    return (await amapSdkChannel
-        .invokeMethod<String>('initialize', {
-          'apiKey': apiKey,
-          'privacyAgreed': privacyAgreed,
-        })
-        .timeout(const Duration(seconds: 10)))!;
-  }
-}
 
 /// GCJ-02 center and zoom shared by all three platforms.
 class AMapCameraPosition {
@@ -796,98 +770,85 @@ class AMapView extends StatefulWidget {
   final ValueChanged<String>? onError;
 
   @override
-  State<AMapView> createState() => _AMapViewState();
+  State<AMapView> createState() => _MapGateState();
 }
 
-class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
-  MethodChannel? _channel;
-  AMapController? _controller;
-  late final _cameraAttribution = _CameraAttribution(
-    (event) => widget.onCameraMove?.call(event),
-    (event) => widget.onCameraIdle?.call(event),
-  );
-  Timer? _loadTimer;
-  Map<String, AMapMarker> _confirmedMarkers = {};
-  final _possiblyAppliedIds = <String>{};
-  Map<String, AMapMarker> _desiredMarkers = {};
-  bool _syncingMarkers = false;
-  int _markerRevision = 0;
+class _MapGateState extends State<AMapView> {
+  @override
+  void initState() {
+    super.initState();
+    mapSession.addListener(_changed);
+    _reportDenial();
+  }
 
-  Map<String, AMapMarker> _markerSnapshot() {
-    final result = <String, AMapMarker>{};
-    for (final marker in widget.markers) {
-      if (result.containsKey(marker.id)) {
-        throw ArgumentError('Duplicate marker ID');
+  void _changed() {
+    setState(() {});
+    _reportDenial();
+  }
+
+  void _reportDenial() {
+    if (mapSession.value != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && mapSession.value == null) {
+        widget.onError?.call('privacy_not_agreed');
       }
-      result[marker.id] = marker;
-    }
-    return result;
+    });
   }
 
   @override
-  void didUpdateWidget(covariant AMapView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _polylines.update(widget.polylines);
-    _circles.update(widget.circles);
-    _polygons.update(widget.polygons);
-    final desired = _markerSnapshot();
-    if (desired.length == _desiredMarkers.length &&
-        desired.values.every(
-          (marker) => _desiredMarkers[marker.id]?.sameAs(marker) == true,
-        )) {
-      return;
-    }
-    _desiredMarkers = desired;
-    _markerRevision++;
-    unawaited(_syncMarkers());
+  Widget build(BuildContext context) {
+    final session = mapSession.value;
+    return session == null
+        ? const SizedBox.shrink()
+        : _NativeMap(key: ValueKey(session), config: widget);
   }
 
-  Future<void> _syncMarkers() async {
-    final controller = _controller;
-    if (controller == null || _syncingMarkers) return;
-    _syncingMarkers = true;
-    var attemptedRevision = _markerRevision;
-    try {
-      while (mounted && !controller.isDisposed) {
-        final revision = _markerRevision;
-        attemptedRevision = revision;
-        final desired = Map<String, AMapMarker>.of(_desiredMarkers);
-        final upsert = desired.values
-            .where(
-              (m) =>
-                  !_confirmedMarkers.containsKey(m.id) ||
-                  !m.sameAs(_confirmedMarkers[m.id]!),
-            )
-            .map((m) => m.toMap())
-            .toList();
-        final remove = {
-          ..._confirmedMarkers.keys,
-          ..._possiblyAppliedIds,
-        }.where((id) => !desired.containsKey(id)).toList();
-        if (upsert.isNotEmpty || remove.isNotEmpty) {
-          _possiblyAppliedIds.addAll(desired.keys);
-          await controller._invoke<void>('updateMarkers', {
-            'upsert': upsert,
-            'remove': remove,
-          });
-          if (!mounted || controller.isDisposed) return;
-          _confirmedMarkers = desired;
-          _possiblyAppliedIds.clear();
-        }
-        if (revision == _markerRevision) break;
-      }
-    } catch (error) {
-      if (mounted) {
-        widget.onError?.call(
-          error is PlatformException ? error.code : 'invalid_argument',
-        );
-      }
-    } finally {
-      _syncingMarkers = false;
-      if (mounted && attemptedRevision != _markerRevision) {
-        unawaited(_syncMarkers());
-      }
-    }
+  @override
+  void dispose() {
+    mapSession.removeListener(_changed);
+    super.dispose();
+  }
+}
+
+class _NativeMap extends StatefulWidget {
+  const _NativeMap({required super.key, required this.config});
+  final AMapView config;
+
+  @override
+  State<_NativeMap> createState() => _AMapViewState();
+}
+
+class _AMapViewState extends State<_NativeMap> with WidgetsBindingObserver {
+  AMapView get _config => widget.config;
+  bool _released = false;
+  bool get _live => mounted && !_released;
+  MethodChannel? _channel;
+  AMapController? _controller;
+  late final _cameraAttribution = _CameraAttribution(
+    (event) => _config.onCameraMove?.call(event),
+    (event) => _config.onCameraIdle?.call(event),
+  );
+  Timer? _loadTimer;
+  late final _markers = _ShapeUpdates<AMapMarker>(
+    this,
+    'marker',
+    'updateMarkers',
+    (marker) => marker.id,
+    (marker) => marker.toMap(),
+    (a, b) => a.sameAs(b),
+  );
+
+  @override
+  void didUpdateWidget(covariant _NativeMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updateOverlays();
+  }
+
+  void _updateOverlays() {
+    _markers.update(_config.markers);
+    _polylines.update(_config.polylines);
+    _circles.update(_config.circles);
+    _polygons.update(_config.polygons);
   }
 
   late final _polylines = _ShapeUpdates<AMapPolyline>(
@@ -920,10 +881,8 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _desiredMarkers = _markerSnapshot();
-    _polylines.update(widget.polylines);
-    _circles.update(widget.circles);
-    _polygons.update(widget.polygons);
+    _updateOverlays();
+    mapSession.addListener(_release);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -931,17 +890,33 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
       WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
+  void _updateLoadTimer() {
+    if (!_active) {
+      // Restart interrupted waits, but keep a fired timer to avoid repeats.
+      if (_loadTimer?.isActive == true) {
+        _loadTimer!.cancel();
+        _loadTimer = null;
+      }
+      return;
+    }
+    if (_status == AMapStatus.loaded || _status == AMapStatus.failed) return;
+    _loadTimer ??= Timer(const Duration(seconds: 30), () {
+      if (_live) _config.onError?.call('map_load_timeout');
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) _cameraAttribution.reset();
     final channel = _channel;
     if (channel != null) {
+      _updateLoadTimer();
       unawaited(
         channel
             .invokeMethod<void>('setActive', _active)
             .timeout(const Duration(seconds: 5))
             .catchError((Object _) {
-              if (mounted) widget.onError?.call('lifecycle_update_failed');
+              if (_live) _config.onError?.call('lifecycle_update_failed');
             }),
       );
     }
@@ -949,31 +924,30 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    _markerSnapshot();
-    if (!widget.latitude.isFinite ||
-        widget.latitude.abs() > 90 ||
-        !widget.longitude.isFinite ||
-        widget.longitude.abs() > 180 ||
-        !widget.zoom.isFinite ||
-        widget.zoom < 3 ||
-        widget.zoom > 20) {
+    if (!_config.latitude.isFinite ||
+        _config.latitude.abs() > 90 ||
+        !_config.longitude.isFinite ||
+        _config.longitude.abs() > 180 ||
+        !_config.zoom.isFinite ||
+        _config.zoom < 3 ||
+        _config.zoom > 20) {
       throw ArgumentError('Invalid initial GCJ-02 camera');
     }
     return amapViewFactory({
       'protocolVersion': 1,
       'active': _active,
-      'latitude': widget.latitude,
-      'longitude': widget.longitude,
-      'zoom': widget.zoom,
+      'latitude': _config.latitude,
+      'longitude': _config.longitude,
+      'zoom': _config.zoom,
     }, _created);
   }
 
   Future<void> _created(int id) async {
-    if (!mounted) return;
+    if (!_live) return;
     final channel = MethodChannel('$amapViewType/$id');
     _channel = channel;
     channel.setMethodCallHandler((call) async {
-      if (!mounted) return;
+      if (!_live) return;
       if (call.method == 'mapTap' &&
           _active &&
           _controller != null &&
@@ -988,7 +962,7 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
               latitude.abs() <= 90 &&
               longitude.isFinite &&
               longitude.abs() <= 180) {
-            widget.onMapTap?.call(
+            _config.onMapTap?.call(
               AMapLatLng(latitude.toDouble(), longitude.toDouble()),
             );
           }
@@ -996,8 +970,8 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
       }
       if (call.method == 'markerTap') {
         final id = call.arguments as String;
-        if (_markerSnapshot()[id]?.visible == true) {
-          widget.onMarkerTap?.call(id);
+        if (_markers._desired[id]?.visible == true) {
+          _config.onMarkerTap?.call(id);
         }
       }
       if (call.method == 'status') _apply(call.arguments);
@@ -1010,24 +984,19 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
         );
       }
     });
-    _loadTimer = Timer(const Duration(seconds: 30), () {
-      if (mounted &&
-          _status != AMapStatus.loaded &&
-          _status != AMapStatus.failed) {
-        widget.onError?.call('map_load_timeout');
-      }
-    });
+    _updateLoadTimer();
     try {
       await channel
           .invokeMethod<void>('setActive', _active)
           .timeout(const Duration(seconds: 5));
+      if (!_live) return;
       // Snapshot closes the race between native creation and Dart subscription.
       final status = await channel
           .invokeMethod<String>('getStatus')
           .timeout(const Duration(seconds: 10));
-      if (mounted) _apply(status);
+      if (_live) _apply(status);
     } catch (_) {
-      if (mounted) _apply('failed');
+      if (_live) _apply('failed');
     }
   }
 
@@ -1046,8 +1015,9 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
         _controller == null) {
       final controller = AMapController._(_channel!);
       _controller = controller;
-      widget.onMapCreated?.call(controller);
-      unawaited(_syncMarkers());
+      _config.onMapCreated?.call(controller);
+      if (!_live) return;
+      unawaited(_markers.sync());
       unawaited(_polylines.sync());
       unawaited(_circles.sync());
       unawaited(_polygons.sync());
@@ -1055,12 +1025,22 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
     if (next == AMapStatus.loaded || next == AMapStatus.failed) {
       _loadTimer?.cancel();
     }
-    widget.onStatusChanged?.call(next);
-    if (next == AMapStatus.failed) widget.onError?.call('native_map_error');
+    _config.onStatusChanged?.call(next);
+    if (_live && next == AMapStatus.failed) {
+      _config.onError?.call('native_map_error');
+    }
   }
 
   @override
   void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  void _release() {
+    if (_released) return;
+    _released = true;
+    mapSession.removeListener(_release);
     WidgetsBinding.instance.removeObserver(this);
     _loadTimer?.cancel();
     _cameraAttribution.reset();
@@ -1076,7 +1056,6 @@ class _AMapViewState extends State<AMapView> with WidgetsBindingObserver {
             .catchError((Object _) {}),
       );
     }
-    super.dispose();
   }
 }
 
@@ -1293,19 +1272,19 @@ class _ShapeUpdates<T> {
           'upsert': upsert.map((entry) => _encode(entry.value)).toList(),
           'remove': remove,
         });
-        if (!_owner.mounted || controller.isDisposed) return;
+        if (!_owner._live || controller.isDisposed) return;
         _confirmed = desired;
         _uncertain.clear();
       } while (!identical(desired, _desired));
     } catch (error) {
-      if (_owner.mounted) {
-        _owner.widget.onError?.call(
+      if (_owner._live) {
+        _owner._config.onError?.call(
           error is PlatformException ? error.code : 'native_error',
         );
       }
     } finally {
       _syncing = false;
-      if (_owner.mounted && !identical(desired, _desired)) unawaited(sync());
+      if (_owner._live && !identical(desired, _desired)) unawaited(sync());
     }
   }
 }

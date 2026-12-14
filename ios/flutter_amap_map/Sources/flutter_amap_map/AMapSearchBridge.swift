@@ -257,6 +257,16 @@ final class AMapSearchBridge: NSObject, AMapSearchDelegate {
         pending.removeValue(forKey: id)?.1(value)
     }
 
+    func revokePrivacyConsent() {
+        guard search != nil else { return }
+        let requests = pending.values
+        dispose()
+        for (_, reply) in requests {
+            reply(FlutterError(code: "privacy_not_agreed", message: nil, details: nil))
+        }
+        AMapSearchAPI.updatePrivacyAgree(.notAgree)
+    }
+
     func dispose() {
         pending.removeAll()
         search?.delegate = nil

@@ -89,6 +89,21 @@ void main() {
       await open('地图设置', find.text('读取审图号'));
       await open('地图调试', find.text('双地图'));
       expect(calls, ['initialize', 'reverseGeocode', 'reverseGeocode']);
+
+      final revoke = find.text('撤回隐私同意');
+      await tester.ensureVisible(revoke);
+      await tester.tap(revoke);
+      await tester.pumpAndSettle();
+      expect(calls.last, 'revokePrivacyConsent');
+      expect(find.text('足迹'), findsNothing);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
     },
   );
 }

@@ -27,6 +27,7 @@ void main() {
       throwsArgumentError,
     );
     expect(calls, 0);
+    await AMapSdk.initialize(apiKey: 'test', privacyAgreed: true);
   });
   testWidgets('instances use separate channels and dispose independently', (
     tester,
@@ -69,6 +70,42 @@ void main() {
         null,
       );
     }
+  });
+  testWidgets('map load timeout waits for active rendering and fires once', (
+    tester,
+  ) async {
+    const channel = MethodChannel('$amapViewType/98');
+    final errors = <String>[];
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'getStatus' ? 'ready' : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    amapViewFactory = (_, created) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => created(98));
+      return const SizedBox();
+    };
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    addTearDown(() => lifecycle(AppLifecycleState.resumed));
+    lifecycle(AppLifecycleState.inactive);
+    await tester.pumpWidget(AMapView(onError: errors.add));
+    await tester.pump(const Duration(seconds: 31));
+    expect(errors, isEmpty);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 20));
+    lifecycle(AppLifecycleState.inactive);
+    await tester.pump(const Duration(seconds: 40));
+    expect(errors, isEmpty);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 29));
+    expect(errors, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(errors, ['map_load_timeout']);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 31));
+    expect(errors, ['map_load_timeout']);
+    await tester.pumpWidget(const SizedBox());
   });
   testWidgets('invalid coordinates are rejected before native view creation', (
     tester,

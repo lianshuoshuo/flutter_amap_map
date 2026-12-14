@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 internal class AMapSearchBridge(private val context: Context) {
     private val executor = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
-    private var disposed = false
+    private val pending = mutableSetOf<MethodChannel.Result>()
     private var configured = false
 
     fun lookup(call: MethodCall, key: String, result: MethodChannel.Result) {
@@ -154,29 +154,37 @@ internal class AMapSearchBridge(private val context: Context) {
             return
         }
 
+        pending.add(result)
         executor.execute {
             try {
                 val data = request()
                 main.post {
-                    if (!disposed) {
+                    if (pending.remove(result)) {
                         if (data == null) result.error(emptyCode, null, null)
                         else result.success(data)
                     }
                 }
             } catch (error: AMapException) {
                 main.post {
-                    if (!disposed) result.error(failureCode, null, error.errorCode)
+                    if (pending.remove(result)) result.error(failureCode, null, error.errorCode)
                 }
             } catch (_: Exception) {
                 main.post {
-                    if (!disposed) result.error(failureCode, null, null)
+                    if (pending.remove(result)) result.error(failureCode, null, null)
                 }
             }
         }
     }
 
+    fun revokePrivacyConsent() {
+        val replies = pending.toList()
+        dispose()
+        replies.forEach { it.error("privacy_not_agreed", null, null) }
+        if (configured) ServiceSettings.updatePrivacyAgree(context, false)
+    }
+
     fun dispose() {
-        disposed = true
+        pending.clear()
         executor.shutdownNow()
     }
 }

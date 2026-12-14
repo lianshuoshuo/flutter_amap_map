@@ -57,6 +57,8 @@ await AMapSdk.initialize(
 
 `platformKey` 是当前平台的高德 Key，`userAgreed` 是用户实际的同意结果。用户拒绝时跳过初始化。等待初始化成功后，再创建地图或调用地点搜索、地址查询。初始化抛出异常时，由应用提示失败原因。[常见错误](doc/api.md#常见错误)
 
+当前源码支持撤回同意。已初始化后，调用 `AMapSdk.initialize(apiKey: '', privacyAgreed: false)`，并处理预期的 `privacy_not_agreed`。地图会关闭，查询会失效。重新同意后使用原 Key 初始化，并通过 `onMapCreated` 重新获取控制器。[撤回与共装说明](doc/platforms.md#隐私和数据)
+
 ### 4. 显示地图
 
 初始化成功后，把 `AMapView` 放进有宽高的区域，例如 `Scaffold.body`。

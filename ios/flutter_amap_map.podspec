@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.license          = { :type => 'MIT', :file => '../LICENSE' }
   s.author           = 'flutter_amap_map contributors'
   s.source           = { :path => '.' }
-  s.source_files = 'flutter_amap_map/Sources/flutter_amap_map/**/*'
+  s.source_files = 'flutter_amap_map/Sources/flutter_amap_map/**/*.swift'
   s.static_framework = true
   s.dependency 'Flutter'
   s.dependency 'AMap3DMap', '11.3.100'

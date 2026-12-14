@@ -39,6 +39,7 @@ private const val VIEW_TYPE = "dev.hscw.amap_flutter_bridge/map"
 
 class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.ActivityLifecycleCallbacks {
     companion object { private var configuredKey: String? = null }
+    private var initialized = false
     private lateinit var searchBridge: AMapSearchBridge
     private lateinit var channel: MethodChannel
     private var activity: Activity? = null
@@ -51,6 +52,21 @@ class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.Activi
         channel = MethodChannel(binding.binaryMessenger, "dev.hscw.amap_flutter_bridge/sdk")
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "revokePrivacyConsent" -> {
+                    try {
+                        if (initialized) {
+                            initialized = false
+                            views.toList().forEach { it.dispose() }
+                            val search = searchBridge
+                            searchBridge = AMapSearchBridge(binding.applicationContext)
+                            search.revokePrivacyConsent()
+                            MapsInitializer.updatePrivacyAgree(binding.applicationContext, false)
+                        }
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("native_error", "SDK consent update failed", null)
+                    }
+                }
                 "initialize" -> {
                     val key = call.argument<String>("apiKey")
                     when {
@@ -58,12 +74,15 @@ class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.Activi
                         key.isNullOrBlank() -> result.error("invalid_argument", "Key required", null)
                         configuredKey != null && configuredKey != key -> result.error("initialization_conflict", "Key already configured", null)
                         else -> try {
-                            if (configuredKey == null) {
+                            if (!initialized) {
                                 MapsInitializer.updatePrivacyShow(binding.applicationContext, true, true)
                                 MapsInitializer.updatePrivacyAgree(binding.applicationContext, true)
-                                MapsInitializer.setApiKey(key)
-                                MapsInitializer.initialize(binding.applicationContext)
-                                configuredKey = key
+                                if (configuredKey == null) {
+                                    MapsInitializer.setApiKey(key)
+                                    MapsInitializer.initialize(binding.applicationContext)
+                                    configuredKey = key
+                                }
+                                initialized = true
                             }
                             result.success(MapsInitializer.getVersion())
                         } catch (_: Exception) {
@@ -73,7 +92,7 @@ class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.Activi
                 }
                 "reverseGeocode", "forwardGeocode", "searchPoi", "searchPoiPage", "inputTips", "poiById" -> {
                     val key = configuredKey
-                    if (key == null) result.error("sdk_not_initialized", null, null)
+                    if (!initialized || key == null) result.error("sdk_not_initialized", null, null)
                     else when (call.method) {
                         "reverseGeocode" -> searchBridge.lookup(call, key, result)
                         "forwardGeocode" -> searchBridge.forwardGeocode(call, key, result)
@@ -90,7 +109,7 @@ class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.Activi
             object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
                     val view = AMapNativeView(activity ?: context, binding.binaryMessenger, viewId,
-                        args as? Map<*, *>, configuredKey != null) { views.remove(it) }
+                        args as? Map<*, *>, initialized) { views.remove(it) }
                     views.add(view)
                     if (activityResumed) view.resume()
                     return view
@@ -99,6 +118,7 @@ class AmapFlutterBridgePlugin : FlutterPlugin, ActivityAware, Application.Activi
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        initialized = false
         views.toList().forEach { it.dispose() }
         searchBridge.dispose()
         channel.setMethodCallHandler(null)

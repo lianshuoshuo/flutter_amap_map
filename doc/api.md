@@ -38,6 +38,8 @@ AMapView(
 
 创建新的覆盖物集合后重建 Widget。标记、折线、圆形和多边形使用稳定的 ID，圆半径以米计，线宽以逻辑像素计。标记接受 PNG 字节，`onMarkerTap` 返回被点中的 ID。资源随地图释放。
 
+覆盖物更新超时后，插件会记下本次可能已被修改或删除的 ID。收到变化后的集合时，插件会按最新内容重新同步这些 ID，即使它们已回到上次确认的位置。没有新变化时不会自动重试。如需立即恢复，可以更换 Widget 的 Key，重建地图并传入最新集合。
+
 ## 地点与地址
 
 ```dart
@@ -60,7 +62,9 @@ Dart 参数校验会抛出 `ArgumentError` 或 `RangeError`。原生错误可从
 | 错误码 | 调用方如何处理 |
 | --- | --- |
 | `privacy_not_agreed`、`sdk_not_initialized` | 在宿主取得同意并成功初始化后再使用服务 |
+| `initialization_conflict` | 检查是否复用了同一个平台 Key，尤其是 iOS 上的地图和定位 |
 | `map_not_ready`、`map_disposed` | 等待该地图就绪，退出页面后释放对旧控制器的引用 |
+| `map_load_timeout` | 连续在前台等待 30 秒仍未加载完成时，`onError` 提醒一次。暂停渲染后重新计时，仍可接收后续加载结果 |
 | `unsupported_option`、`unsupported_feature` | 根据平台和 SDK 支持情况调整操作。例如 iOS 没有原生缩放按钮 |
 | `geocode_timeout`、`poi_search_timeout`、`operation_timeout` | 提示请求超时，允许用户重试 |
 | `geocode_failed`、`poi_search_failed` | 显示服务错误，有高德错误码时可一并显示 |

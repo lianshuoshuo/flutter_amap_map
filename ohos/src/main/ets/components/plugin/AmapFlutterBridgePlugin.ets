@@ -18,13 +18,13 @@ const VIEW_TYPE: string = 'dev.hscw.amap_flutter_bridge/map';
 
 export default class AmapFlutterBridgePlugin implements FlutterPlugin, MethodCallHandler {
   private static configuredKey: string = '';
+  private initialized: boolean = false;
   private searchBridge: AMapSearchBridge = new AMapSearchBridge();
   private channel: MethodChannel | null = null;
   private context: common.Context | null = null;
   private views: Map<number, AMapNativeView> = new Map();
 
   getUniqueClassName(): string { return 'AmapFlutterBridgePlugin'; }
-  static isInitialized(): boolean { return AmapFlutterBridgePlugin.configuredKey.length > 0; }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.searchBridge = new AMapSearchBridge();
@@ -32,13 +32,26 @@ export default class AmapFlutterBridgePlugin implements FlutterPlugin, MethodCal
     this.channel = new MethodChannel(binding.getBinaryMessenger(), 'dev.hscw.amap_flutter_bridge/sdk');
     this.channel.setMethodCallHandler(this);
     binding.getPlatformViewRegistry().registerViewFactory(VIEW_TYPE,
-      new AMapFactory(binding.getBinaryMessenger(), this.views));
+      new AMapFactory(binding.getBinaryMessenger(), this.views, () => this.initialized));
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
     if (call.method === 'activeMapCount') { result.success(this.views.size); return; }
+    if (call.method === 'revokePrivacyConsent') {
+      if (!this.initialized || !this.context) { result.success(null); return; }
+      this.initialized = false;
+      const search = this.searchBridge;
+      this.searchBridge = new AMapSearchBridge();
+      try {
+        Array.from(this.views.values()).forEach((view: AMapNativeView) => view.requestDisposal());
+        search.revokePrivacyConsent(this.context);
+        MapsInitializer.updatePrivacyAgree(AMapPrivacyAgreeStatus.NotAgree, this.context);
+        result.success(null);
+      } catch (_) { result.error('native_error', 'SDK consent update failed', null); }
+      return;
+    }
     if (['reverseGeocode', 'forwardGeocode', 'searchPoi', 'searchPoiPage', 'inputTips', 'poiById'].includes(call.method)) {
-      if (!this.context || !AmapFlutterBridgePlugin.isInitialized()) {
+      if (!this.context || !this.initialized) {
         result.error('sdk_not_initialized', null, null); return;
       }
       const key = AmapFlutterBridgePlugin.configuredKey;
@@ -64,18 +77,22 @@ export default class AmapFlutterBridgePlugin implements FlutterPlugin, MethodCal
     }
     if (!this.context) { result.error('native_error', 'Engine detached', null); return; }
     try {
-      if (!AmapFlutterBridgePlugin.configuredKey) {
+      if (!this.initialized) {
         MapsInitializer.updatePrivacyShow(AMapPrivacyShowStatus.DidShow, AMapPrivacyInfoStatus.DidContain, this.context);
         MapsInitializer.updatePrivacyAgree(AMapPrivacyAgreeStatus.DidAgree, this.context);
-        MapsInitializer.setApiKey(key);
-        MapsInitializer.initialize(this.context);
-        AmapFlutterBridgePlugin.configuredKey = key;
+        if (!AmapFlutterBridgePlugin.configuredKey) {
+          MapsInitializer.setApiKey(key);
+          MapsInitializer.initialize(this.context);
+          AmapFlutterBridgePlugin.configuredKey = key;
+        }
+        this.initialized = true;
       }
       result.success(MapsInitializer.getVersion());
     } catch (_) { result.error('native_error', 'SDK initialization failed', null); }
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
+    this.initialized = false;
     Array.from(this.views.values()).forEach((view: AMapNativeView) => view.requestDisposal());
     this.searchBridge.dispose();
     this.channel?.setMethodCallHandler(null);
@@ -87,13 +104,16 @@ export default class AmapFlutterBridgePlugin implements FlutterPlugin, MethodCal
 class AMapFactory extends PlatformViewFactory {
   private messenger: BinaryMessenger;
   private views: Map<number, AMapNativeView>;
-  constructor(messenger: BinaryMessenger, views: Map<number, AMapNativeView>) {
+  private isInitialized: () => boolean;
+  constructor(messenger: BinaryMessenger, views: Map<number, AMapNativeView>, isInitialized: () => boolean) {
     super(StandardMessageCodec.INSTANCE);
     this.messenger = messenger;
     this.views = views;
+    this.isInitialized = isInitialized;
   }
   create(_context: common.Context, id: number, args: Any): PlatformView {
-    const view = new AMapNativeView(this.messenger, id, args as Map<string, Any>, () => this.views.delete(id));
+    const view = new AMapNativeView(this.messenger, id, args as Map<string, Any>, this.isInitialized(),
+      () => this.views.delete(id));
     this.views.set(id, view);
     return view;
   }
@@ -172,7 +192,7 @@ class AMapNativeView extends PlatformView implements MethodCallHandler {
   };
 
   private onDisposed: () => void;
-  constructor(messenger: BinaryMessenger, id: number, args: Map<string, Any>, onDisposed: () => void) {
+  constructor(messenger: BinaryMessenger, id: number, args: Map<string, Any>, initialized: boolean, onDisposed: () => void) {
     super();
     this.onDisposed = onDisposed;
     this.name = `amap_flutter_${id}_${Date.now()}`;
@@ -182,7 +202,7 @@ class AMapNativeView extends PlatformView implements MethodCallHandler {
     this.latitude = args.get('latitude') as number;
     this.longitude = args.get('longitude') as number;
     this.zoom = args.get('zoom') as number;
-    this.valid = AmapFlutterBridgePlugin.isInitialized() && args.get('protocolVersion') === 1 &&
+    this.valid = initialized && args.get('protocolVersion') === 1 &&
       Number.isFinite(this.latitude) && Math.abs(this.latitude) <= 90 &&
       Number.isFinite(this.longitude) && Math.abs(this.longitude) <= 180 &&
       Number.isFinite(this.zoom) && this.zoom >= 3 && this.zoom <= 20;

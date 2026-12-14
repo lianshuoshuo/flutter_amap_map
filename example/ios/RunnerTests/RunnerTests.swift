@@ -1,29 +1,15 @@
 import Flutter
-import UIKit
 import XCTest
+import flutter_amap_map
 
-// If your plugin has been explicitly set to "type: .dynamic" in the Package.swift,
-// you will need to add your plugin as a dependency of RunnerTests within Xcode.
-
-@testable import amap_flutter_bridge
-
-// This demonstrates a simple unit test of the Swift portion of this plugin's implementation.
-//
-// See https://developer.apple.com/documentation/xctest for more information about using XCTest.
-
-class RunnerTests: XCTestCase {
-
-  func testGetPlatformVersion() {
-    let plugin = AmapFlutterBridgePlugin()
-
-    let call = FlutterMethodCall(methodName: "getPlatformVersion", arguments: [])
-
-    let resultExpectation = expectation(description: "result block must be called.")
-    plugin.handle(call) { result in
-      XCTAssertEqual(result as! String, "iOS " + UIDevice.current.systemVersion)
-      resultExpectation.fulfill()
-    }
-    waitForExpectations(timeout: 1)
+final class RunnerTests: XCTestCase {
+  func testMapPluginRegistersForEngineCleanup() throws {
+    let engine = FlutterEngine(name: "map-registration")
+    XCTAssertTrue(engine.run())
+    defer { engine.destroyContext() }
+    let name = "AmapFlutterBridgePlugin"
+    let registrar = try XCTUnwrap(engine.registrar(forPlugin: name))
+    AmapFlutterBridgePlugin.register(with: registrar)
+    XCTAssertTrue(engine.valuePublished(byPlugin: name) is AmapFlutterBridgePlugin)
   }
-
 }

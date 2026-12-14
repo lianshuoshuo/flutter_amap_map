@@ -44,6 +44,17 @@ void main() {
 
 在宿主 ArkUI 页面创建透明纹理的 FlutterPage，在工程 build-profile 中启用 `buildOption.strictMode.useNormalizedOHMUrl`。示例 entry 声明了 `ohos.permission.INTERNET` 和 `ohos.permission.GET_NETWORK_INFO`。
 
+在宿主工程的 `ohos/oh-package.json5` 顶层合并以下配置。仅在插件里声明版本时，OHPM 可能把间接依赖统一到更高版本。构建后确认 `ohos/entry/oh-package-lock.json5` 的实际版本与上表一致。
+
+```json
+{
+  "overrides": {
+    "@amap/amap_lbs_common": "11.2.1",
+    "@amap/amap_lbs_location": "11.2.1"
+  }
+}
+```
+
 ```ts
 FlutterPage({
   viewId: this.viewId,
@@ -57,3 +68,7 @@ FlutterPage({
 ### 隐私和数据
 
 隐私确认和 Key 均由宿主提供。拒绝同意时初始化报告 `privacy_not_agreed`。地图使用高德在线资源。搜索与地址请求会把查询需要的关键词、地点 ID、地址或坐标发送给高德。插件的本地配置方式和第三方依赖见[示例说明](../example/README.md)和[第三方说明](../THIRD_PARTY_NOTICES.md)。
+
+用户撤回同意时，宿主应清除自己保存的结果，并向每个已启用的插件分别传入 `privacyAgreed: false`。地图插件立即停用原控制器，移除地图视图，拒绝新查询和旧查询的回包，并向已使用的原生 SDK 更新同意状态。已经发出的网络请求可能仍会完成。重新取得同意后用原 Key 初始化，仍挂载的 `AMapView` 会创建新实例。宿主应从 `onMapCreated` 更新控制器引用。
+
+iOS 地图和定位使用同一个 `AMapServices`。两者使用同一平台 Key。若共享服务已有不同的非空 Key，初始化返回冲突错误，保留原配置。

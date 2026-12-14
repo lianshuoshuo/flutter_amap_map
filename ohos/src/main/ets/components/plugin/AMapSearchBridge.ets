@@ -8,6 +8,7 @@ import { Any, MethodCall, MethodResult } from '@ohos/flutter_ohos';
 export class AMapSearchBridge {
   private configured: boolean = false;
   private disposed: boolean = false;
+  private pending: Set<MethodResult> = new Set<MethodResult>();
 
   async lookup(context: common.Context, key: string, call: MethodCall, result: MethodResult): Promise<void> {
     const latitude = call.argument('latitude') as number;
@@ -20,6 +21,7 @@ export class AMapSearchBridge {
       return;
     }
 
+    this.pending.add(result);
     try {
       this.configure(context, key);
       const query = new ReGeocodeQuery(new LatLonPoint(latitude, longitude), radius, GeocodeSearch.AMAP);
@@ -32,6 +34,8 @@ export class AMapSearchBridge {
       if (this.disposed) return;
       const code = error instanceof AMapException ? error.getErrorCode() : null;
       result.error('geocode_failed', null, code);
+    } finally {
+      this.pending.delete(result);
     }
   }
 
@@ -53,6 +57,7 @@ export class AMapSearchBridge {
       return;
     }
 
+    this.pending.add(result);
     try {
       this.configure(context, key);
       const query = new PoiQuery(keyword, category, city);
@@ -76,6 +81,8 @@ export class AMapSearchBridge {
       if (this.disposed) return;
       const code = error instanceof AMapException ? error.getErrorCode() : null;
       result.error('poi_search_failed', null, code);
+    } finally {
+      this.pending.delete(result);
     }
   }
 
@@ -84,6 +91,7 @@ export class AMapSearchBridge {
     if (!id || id.includes('|')) {
       result.error('invalid_argument', null, null); return;
     }
+    this.pending.add(result);
     try {
       this.configure(context, key);
       const query = new PoiQuery('', '', undefined);
@@ -96,6 +104,8 @@ export class AMapSearchBridge {
     } catch (error) {
       if (this.disposed) return;
       result.error('poi_search_failed', null, error instanceof AMapException ? error.getErrorCode() : null);
+    } finally {
+      this.pending.delete(result);
     }
   }
 
@@ -105,6 +115,7 @@ export class AMapSearchBridge {
     if (!address) {
       result.error('invalid_argument', null, null); return;
     }
+    this.pending.add(result);
     try {
       this.configure(context, key);
       const matches = await new GeocodeSearch(context).getFromLocationName(new GeocodeQuery(address, city));
@@ -129,6 +140,8 @@ export class AMapSearchBridge {
     } catch (error) {
       if (this.disposed) return;
       result.error('geocode_failed', null, error instanceof AMapException ? error.getErrorCode() : null);
+    } finally {
+      this.pending.delete(result);
     }
   }
 
@@ -155,6 +168,7 @@ export class AMapSearchBridge {
       result.error('invalid_argument', null, null);
       return;
     }
+    this.pending.add(result);
     try {
       this.configure(context, key);
       const query = new InputtipsQuery(keyword, city);
@@ -162,7 +176,7 @@ export class AMapSearchBridge {
       if (category) query.setType(category);
       const listener: InputtipsListener = {
         onGetInputtips: (tips: ArrayList<Tip>, code: number): void => {
-          if (this.disposed) return;
+          if (!this.pending.delete(result)) return;
           if (code !== 1000 || !tips) {
             result.error('poi_search_failed', null, code);
             return;
@@ -183,6 +197,7 @@ export class AMapSearchBridge {
       };
       new Inputtips(context, listener, query).requestInputtipsAsyn();
     } catch (error) {
+      if (!this.pending.delete(result)) return;
       const code = error instanceof AMapException ? error.getErrorCode() : null;
       result.error('poi_search_failed', null, code);
     }
@@ -197,8 +212,18 @@ export class AMapSearchBridge {
     this.configured = true;
   }
 
+  revokePrivacyConsent(context: common.Context): void {
+    const requests = Array.from(this.pending);
+    this.dispose();
+    requests.forEach((reply: MethodResult) => reply.error('privacy_not_agreed', null, null));
+    if (this.configured) {
+      ServiceSettings.updatePrivacyAgree(AMapPrivacyAgreeStatus.NotAgree, context);
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.pending.clear();
   }
 
   private payload(address: ReGeocodeAddress): Map<string, Any> {

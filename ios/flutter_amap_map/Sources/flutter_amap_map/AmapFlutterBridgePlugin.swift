@@ -7,6 +7,7 @@ private let viewType = "dev.hscw.amap_flutter_bridge/map"
 
 public class AmapFlutterBridgePlugin: NSObject, FlutterPlugin, FlutterPlatformViewFactory {
     private static var configuredKey: String?
+    private var initialized = false
     private let searchBridge = AMapSearchBridge()
     private let messenger: FlutterBinaryMessenger
     private var views: [Int64: WeakMapView] = [:]
@@ -18,12 +19,23 @@ public class AmapFlutterBridgePlugin: NSObject, FlutterPlugin, FlutterPlatformVi
         let channel = FlutterMethodChannel(name: "dev.hscw.amap_flutter_bridge/sdk", binaryMessenger: registrar.messenger())
         registrar.addMethodCallDelegate(plugin, channel: channel)
         registrar.register(plugin, withId: viewType)
+        registrar.publish(plugin)
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         if call.method == "activeMapCount" { result(views.values.filter { $0.value != nil }.count); return }
+        if call.method == "revokePrivacyConsent" {
+            if initialized {
+                initialized = false
+                Array(views.values).forEach { $0.value?.dispose() }
+                searchBridge.revokePrivacyConsent()
+                MAMapView.updatePrivacyAgree(.notAgree)
+            }
+            result(nil)
+            return
+        }
         if ["reverseGeocode", "forwardGeocode", "searchPoi", "searchPoiPage", "inputTips", "poiById"].contains(call.method) {
-            guard Self.configuredKey != nil else {
+            guard initialized else {
                 result(FlutterError(code: "sdk_not_initialized", message: nil, details: nil)); return
             }
             switch call.method {
@@ -40,31 +52,39 @@ public class AmapFlutterBridgePlugin: NSObject, FlutterPlugin, FlutterPlatformVi
         guard args?["privacyAgreed"] as? Bool == true else {
             result(FlutterError(code: "privacy_not_agreed", message: "Consent required", details: nil)); return
         }
-        guard let key = args?["apiKey"] as? String, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard let key = (args?["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
             result(FlutterError(code: "invalid_argument", message: "Key required", details: nil)); return
         }
         if let existing = Self.configuredKey, existing != key {
             result(FlutterError(code: "initialization_conflict", message: "Key already configured", details: nil)); return
         }
-        if Self.configuredKey == nil {
+        if !initialized {
             MAMapView.updatePrivacyShow(.didShow, privacyInfo: .didContain)
             MAMapView.updatePrivacyAgree(.didAgree)
-            AMapServices.shared().apiKey = key
-            Self.configuredKey = key
         }
+        guard let services = AMapServices.shared() else {
+            result(FlutterError(code: "native_error", message: "SDK unavailable", details: nil)); return
+        }
+        if let existing = services.apiKey, !existing.isEmpty, existing != key {
+            result(FlutterError(code: "initialization_conflict", message: "Key already configured", details: nil)); return
+        }
+        if services.apiKey != key { services.apiKey = key }
+        Self.configuredKey = key
+        initialized = true
         result(MAMapKitVersion)
     }
 
     public func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol { FlutterStandardMessageCodec.sharedInstance() }
     public func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
         let view = AMapNativeView(frame: frame, id: viewId, messenger: messenger,
-            args: args as? [String: Any], initialized: Self.configuredKey != nil) { [weak self] in
+            args: args as? [String: Any], initialized: initialized) { [weak self] in
                 self?.views.removeValue(forKey: viewId)
             }
         views[viewId] = WeakMapView(view)
         return view
     }
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        initialized = false
         searchBridge.dispose()
         Array(views.values).forEach { $0.value?.dispose() }
     }

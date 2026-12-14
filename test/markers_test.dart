@@ -167,6 +167,57 @@ void main() {
     gate.complete();
     await tester.pumpWidget(const SizedBox());
   });
+  for (final operation in ['move', 'remove']) {
+    testWidgets(
+      'restores a marker changed back during a timed-out $operation',
+      (tester) async {
+        final gate = Completer<void>();
+        final updates = <Map>[];
+        final errors = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getStatus') return 'loaded';
+          if (call.method == 'updateMarkers') {
+            updates.add(call.arguments as Map);
+            if (updates.length == 2) await gate.future;
+          }
+          return null;
+        });
+        var created = false;
+        amapViewFactory = (_, callback) {
+          if (!created) {
+            created = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) => callback(801));
+          }
+          return const SizedBox();
+        };
+        Future<void> show(AMapMarker? point) async {
+          await tester.pumpWidget(
+            AMapView(
+              markers: [
+                ?point,
+                marker(id: 'stable'),
+              ],
+              onError: errors.add,
+            ),
+          );
+          await tester.pump();
+        }
+
+        await show(marker());
+        await show(operation == 'move' ? marker(lat: 23) : null);
+        await show(marker());
+        await tester.pump(const Duration(seconds: 11));
+        gate.complete();
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox());
+        expect(errors, ['operation_timeout']);
+        expect(updates, hasLength(3));
+        expect((updates.last['upsert'] as List).single['latitude'], 22.5);
+        expect((updates.last['upsert'] as List).single['id'], 'a');
+        expect(updates.last['remove'], isEmpty);
+      },
+    );
+  }
   testWidgets('duplicate IDs fail before native creation', (tester) async {
     var created = false;
     amapViewFactory = (_, _) {

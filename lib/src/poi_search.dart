@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'amap.dart';
+import 'sdk.dart';
 
 /// Standalone place search using the native AMap Search SDK.
 abstract final class AMapPoiSearch {
@@ -132,9 +133,7 @@ abstract final class AMapPoiSearch {
   ) async {
     final Object? data;
     try {
-      data = await amapSdkChannel
-          .invokeMethod<Object?>(method, args)
-          .timeout(const Duration(seconds: 16));
+      data = await invokeMapService(method, args);
     } on TimeoutException {
       throw PlatformException(code: 'poi_search_timeout');
     } on MissingPluginException {
